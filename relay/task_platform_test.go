@@ -356,6 +356,10 @@ func TestConfiguredVideoChannelOverridesAtMockUpstream(t *testing.T) {
 			if fixture.Type == constant.ChannelTypeKieVideo && strings.Contains(upstreamModel, "seedance-2-mini") {
 				imageCounts = []int{1, 2, 9}
 			}
+			happyWan := fixture.Type == constant.ChannelTypeKieVideo && upstreamModel == "happywan/video"
+			if happyWan {
+				imageCounts = []int{1, 2, 9, 50, 51}
+			}
 			for _, imageCount := range imageCounts {
 				tested++
 				t.Run(strconv.Itoa(fixture.ID)+"/"+originalModel+"/"+strconv.Itoa(imageCount), func(t *testing.T) {
@@ -385,6 +389,26 @@ func TestConfiguredVideoChannelOverridesAtMockUpstream(t *testing.T) {
 						images[i] = "https://mock-media.invalid/" + strconv.Itoa(i) + ".png"
 					}
 					input := map[string]any{"model": originalModel, "prompt": "fixture prompt", "seconds": "5", "duration": 5, "size": "16:9", "aspect_ratio": "16:9", "images": images}
+					requestPathIn := "/v1/videos"
+					if happyWan {
+						requestPathIn = "/v1/video/generations"
+						input["resolution"] = "720p"
+						if imageCount == 1 {
+							input["resolution"] = "480p"
+						}
+						if imageCount == 2 {
+							// Client passthrough must not change a fixed-price job into a longer video edit.
+							input["original_model"] = "unrelated"
+							input["input"] = map[string]any{"reference_video_urls": []string{"https://mock-media.invalid/clip.mp4"}, "duration": 45, "resolution": "1080P"}
+						}
+						if imageCount == 9 {
+							delete(input, "duration")
+							delete(input, "size")
+							input["seconds"] = "3"
+							input["fps"] = 24
+							input["n"] = 1
+						}
+					}
 					if fixture.Type == constant.ChannelTypeLconVideo && !strings.Contains(upstreamModel, "seedance-2-0-mini") {
 						delete(input, "images")
 					}
@@ -397,7 +421,7 @@ func TestConfiguredVideoChannelOverridesAtMockUpstream(t *testing.T) {
 					raw, err := common.Marshal(input)
 					require.NoError(t, err)
 					c, _ := gin.CreateTestContext(httptest.NewRecorder())
-					c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", bytes.NewReader(raw))
+					c.Request = httptest.NewRequest(http.MethodPost, requestPathIn, bytes.NewReader(raw))
 					c.Request.Header.Set("Content-Type", "application/json")
 					c.Set("model_mapping", fixture.ModelMapping)
 					storage, err := common.CreateBodyStorage(raw)
@@ -410,7 +434,7 @@ func TestConfiguredVideoChannelOverridesAtMockUpstream(t *testing.T) {
 					})
 					var overrides map[string]any
 					require.NoError(t, common.UnmarshalJsonStr(fixture.ParamOverride, &overrides))
-					info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{ChannelType: fixture.Type, ChannelBaseUrl: server.URL, ApiKey: "mock-fixture-key", UpstreamModelName: originalModel, ParamOverride: overrides}, TaskRelayInfo: &relaycommon.TaskRelayInfo{PublicTaskID: "public-task"}, OriginModelName: originalModel, RequestURLPath: "/v1/videos"}
+					info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{ChannelType: fixture.Type, ChannelBaseUrl: server.URL, ApiKey: "mock-fixture-key", UpstreamModelName: originalModel, ParamOverride: overrides}, TaskRelayInfo: &relaycommon.TaskRelayInfo{PublicTaskID: "public-task"}, OriginModelName: originalModel, RequestURLPath: requestPathIn}
 					require.NoError(t, helper.ModelMappedHelper(c, info, nil))
 					platform := constant.TaskPlatform(strconv.Itoa(fixture.Type))
 					var adaptor channel.TaskAdaptor
@@ -427,7 +451,13 @@ func TestConfiguredVideoChannelOverridesAtMockUpstream(t *testing.T) {
 					}
 					require.Nil(t, prepareLegacySoraTaskRequest(c, info, platform))
 					require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
-					require.Nil(t, applyTaskParamOverrideBeforeBuild(c, info, adaptor))
+					overrideErr := applyTaskParamOverrideBeforeBuild(c, info, adaptor)
+					if happyWan && imageCount > 50 {
+						require.NotNil(t, overrideErr)
+						assert.Equal(t, http.StatusBadRequest, overrideErr.StatusCode)
+						return
+					}
+					require.Nil(t, overrideErr)
 					body, err := adaptor.BuildRequestBody(c, info)
 					require.NoError(t, err)
 					body, err = applyTaskParamOverride(c, body, info)
@@ -459,6 +489,31 @@ func TestConfiguredVideoChannelOverridesAtMockUpstream(t *testing.T) {
 						fields, ok := submitted["input"].(map[string]any)
 						require.True(t, ok)
 						assert.Equal(t, "fixture prompt", fields["prompt"])
+						if happyWan {
+							assert.Equal(t, "/api/v1/jobs/createTask", requestPath)
+							assert.Equal(t, "application/json", contentType)
+							assert.Equal(t, float64(3), fields["duration"])
+							assert.Equal(t, strings.ToUpper(input["resolution"].(string)), fields["resolution"])
+							assert.Equal(t, "16:9", fields["aspect_ratio"])
+							assert.Equal(t, false, fields["audio"])
+							assert.Equal(t, true, fields["nsfw_checker"])
+							assert.NotContains(t, fields, "image_urls")
+							assert.NotContains(t, fields, "reference_video_urls")
+							if imageCount == 1 {
+								assert.Equal(t, images[0], fields["first_frame_url"])
+								assert.Equal(t, images[0], fields["last_frame_url"])
+								assert.NotContains(t, fields, "reference_image_urls")
+							} else {
+								assert.NotContains(t, fields, "first_frame_url")
+								assert.NotContains(t, fields, "last_frame_url")
+								references, ok := fields["reference_image_urls"].([]any)
+								require.True(t, ok)
+								require.Len(t, references, len(images))
+								for i, image := range images {
+									assert.Equal(t, image, references[i])
+								}
+							}
+						}
 						if strings.Contains(upstreamModel, "seedance-2-mini") {
 							assert.Equal(t, float64(4), fields["duration"])
 							assert.Equal(t, false, fields["web_search"])

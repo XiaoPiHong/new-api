@@ -492,7 +492,7 @@ func TestConfiguredVideoChannelOverridesAtMockUpstream(t *testing.T) {
 						if happyWan {
 							assert.Equal(t, "/api/v1/jobs/createTask", requestPath)
 							assert.Equal(t, "application/json", contentType)
-							assert.Equal(t, float64(3), fields["duration"])
+							assert.Equal(t, float64(2), fields["duration"])
 							assert.Equal(t, strings.ToUpper(input["resolution"].(string)), fields["resolution"])
 							assert.Equal(t, "16:9", fields["aspect_ratio"])
 							assert.Equal(t, false, fields["audio"])

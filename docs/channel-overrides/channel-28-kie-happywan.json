@@ -269,7 +269,7 @@
     {
       "mode": "set",
       "path": "input.duration",
-      "value": 3,
+      "value": 2,
       "conditions": [
         {
           "path": "original_model",

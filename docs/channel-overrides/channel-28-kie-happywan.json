@@ -3,14 +3,60 @@
     {
       "mode": "delete",
       "path": "original_model",
+      "conditions": [],
+      "logic": "AND"
+    },
+    {
+      "mode": "delete",
+      "path": "input",
       "conditions": [
         {
-          "path": "model",
-          "mode": "full",
-          "value": "kie-happywan/video"
+          "path": "images.#",
+          "mode": "gt",
+          "value": 0
         }
       ],
-      "logic": "OR"
+      "logic": "AND"
+    },
+    {
+      "mode": "return_error",
+      "value": {
+        "status_code": 400,
+        "code": "invalid_request",
+        "message": "This model requires image URLs."
+      },
+      "conditions": [
+        {
+          "path": "original_model",
+          "mode": "full",
+          "value": "kie-grok-imagine-video-1-5-preview-fee"
+        },
+        {
+          "path": "video_input_mode",
+          "mode": "full",
+          "value": "images",
+          "invert": true
+        }
+      ],
+      "logic": "AND"
+    },
+    {
+      "mode": "set",
+      "path": "video_input_mode",
+      "value": "images",
+      "conditions": [
+        {
+          "path": "original_model",
+          "mode": "full",
+          "value": "kie-grok-imagine-video-1-5-preview-fee"
+        },
+        {
+          "path": "images.#",
+          "mode": "gt",
+          "value": 0
+        }
+      ],
+      "logic": "AND"
     },
     {
       "mode": "set",
@@ -20,97 +66,52 @@
         {
           "path": "original_model",
           "mode": "full",
-          "value": "kie-grok-imagine-video-1-5-preview"
-        }
-      ],
-      "logic": "OR"
-    },
-    {
-      "mode": "copy",
-      "from": "images.0",
-      "to": "input.first_frame_url",
-      "conditions": [
-        {
-          "path": "original_model",
-          "mode": "full",
-          "value": "kie-bytedance/seedance-2-mini"
-        },
-        {
-          "path": "images.#",
-          "mode": "full",
-          "value": 1
+          "value": "kie-grok-imagine-video-1-5-preview-fee"
         }
       ],
       "logic": "AND"
     },
     {
-      "mode": "copy",
-      "from": "images.0",
-      "to": "input.last_frame_url",
+      "mode": "return_error",
+      "value": {
+        "status_code": 400,
+        "code": "invalid_request",
+        "message": "Too many video input images."
+      },
       "conditions": [
         {
           "path": "original_model",
           "mode": "full",
-          "value": "kie-bytedance/seedance-2-mini"
-        },
-        {
-          "path": "images.#",
-          "mode": "full",
-          "value": 1
-        }
-      ],
-      "logic": "AND"
-    },
-    {
-      "mode": "copy",
-      "from": "images",
-      "to": "input.reference_image_urls",
-      "conditions": [
-        {
-          "path": "original_model",
-          "mode": "full",
-          "value": "kie-bytedance/seedance-2-mini"
+          "value": "kie-bytedance/seedance-2-mini-fee"
         },
         {
           "path": "images.#",
           "mode": "gt",
-          "value": 1
-        }
-      ],
-      "logic": "AND"
-    },
-    {
-      "mode": "copy",
-      "from": "images.0",
-      "to": "input.reference_image_urls.1",
-      "conditions": [
-        {
-          "path": "original_model",
-          "mode": "full",
-          "value": "kie-bytedance/seedance-2-mini"
-        },
-        {
-          "path": "images.#",
-          "mode": "full",
           "value": 9
         }
       ],
       "logic": "AND"
     },
     {
-      "mode": "copy",
-      "from": "images.0",
-      "to": "input.reference_image_urls.8",
+      "mode": "set",
+      "path": "video_input_mode",
+      "value": "references",
       "conditions": [
         {
           "path": "original_model",
           "mode": "full",
-          "value": "kie-bytedance/seedance-2-mini"
+          "value": "kie-bytedance/seedance-2-mini-fee"
         },
         {
           "path": "images.#",
+          "mode": "gt",
+          "value": 0
+        },
+        {
+          "path": "video_input_mode",
           "mode": "full",
-          "value": 9
+          "value": "images",
+          "pass_missing_key": true
         }
       ],
       "logic": "AND"
@@ -123,10 +124,10 @@
         {
           "path": "original_model",
           "mode": "full",
-          "value": "kie-bytedance/seedance-2-mini"
+          "value": "kie-bytedance/seedance-2-mini-fee"
         }
       ],
-      "logic": "OR"
+      "logic": "AND"
     },
     {
       "mode": "set",
@@ -136,10 +137,10 @@
         {
           "path": "original_model",
           "mode": "full",
-          "value": "kie-bytedance/seedance-2-mini"
+          "value": "kie-bytedance/seedance-2-mini-fee"
         }
       ],
-      "logic": "OR"
+      "logic": "AND"
     },
     {
       "mode": "set",
@@ -149,10 +150,10 @@
         {
           "path": "original_model",
           "mode": "full",
-          "value": "kie-bytedance/seedance-2-mini"
+          "value": "kie-bytedance/seedance-2-mini-fee"
         }
       ],
-      "logic": "OR"
+      "logic": "AND"
     },
     {
       "mode": "set",
@@ -162,35 +163,23 @@
         {
           "path": "original_model",
           "mode": "full",
-          "value": "kie-bytedance/seedance-2-mini"
+          "value": "kie-bytedance/seedance-2-mini-fee"
         }
       ],
-      "logic": "OR"
-    },
-    {
-      "mode": "delete",
-      "path": "images",
-      "conditions": [
-        {
-          "path": "original_model",
-          "mode": "full",
-          "value": "kie-bytedance/seedance-2-mini"
-        }
-      ],
-      "logic": "OR"
+      "logic": "AND"
     },
     {
       "mode": "return_error",
       "value": {
         "status_code": 400,
         "code": "invalid_request",
-        "message": "HappyWan supports up to 50 reference images."
+        "message": "Too many video input images."
       },
       "conditions": [
         {
           "path": "original_model",
           "mode": "full",
-          "value": "kie-happywan/video"
+          "value": "kie-happywan/video-fee"
         },
         {
           "path": "images.#",
@@ -207,61 +196,31 @@
         {
           "path": "original_model",
           "mode": "full",
-          "value": "kie-happywan/video"
-        }
-      ],
-      "logic": "OR"
-    },
-    {
-      "mode": "copy",
-      "from": "images.0",
-      "to": "input.first_frame_url",
-      "conditions": [
-        {
-          "path": "original_model",
-          "mode": "full",
-          "value": "kie-happywan/video"
-        },
-        {
-          "path": "images.#",
-          "mode": "full",
-          "value": 1
+          "value": "kie-happywan/video-fee"
         }
       ],
       "logic": "AND"
     },
     {
-      "mode": "copy",
-      "from": "images.0",
-      "to": "input.last_frame_url",
+      "mode": "set",
+      "path": "video_input_mode",
+      "value": "references",
       "conditions": [
         {
           "path": "original_model",
           "mode": "full",
-          "value": "kie-happywan/video"
-        },
-        {
-          "path": "images.#",
-          "mode": "full",
-          "value": 1
-        }
-      ],
-      "logic": "AND"
-    },
-    {
-      "mode": "copy",
-      "from": "images",
-      "to": "input.reference_image_urls",
-      "conditions": [
-        {
-          "path": "original_model",
-          "mode": "full",
-          "value": "kie-happywan/video"
+          "value": "kie-happywan/video-fee"
         },
         {
           "path": "images.#",
           "mode": "gt",
-          "value": 1
+          "value": 0
+        },
+        {
+          "path": "video_input_mode",
+          "mode": "full",
+          "value": "images",
+          "pass_missing_key": true
         }
       ],
       "logic": "AND"
@@ -274,10 +233,10 @@
         {
           "path": "original_model",
           "mode": "full",
-          "value": "kie-happywan/video"
+          "value": "kie-happywan/video-fee"
         }
       ],
-      "logic": "OR"
+      "logic": "AND"
     },
     {
       "mode": "set",
@@ -287,10 +246,10 @@
         {
           "path": "original_model",
           "mode": "full",
-          "value": "kie-happywan/video"
+          "value": "kie-happywan/video-fee"
         }
       ],
-      "logic": "OR"
+      "logic": "AND"
     },
     {
       "mode": "set",
@@ -300,7 +259,7 @@
         {
           "path": "original_model",
           "mode": "full",
-          "value": "kie-happywan/video"
+          "value": "kie-happywan/video-fee"
         },
         {
           "path": "resolution",
@@ -318,10 +277,10 @@
         {
           "path": "original_model",
           "mode": "full",
-          "value": "kie-happywan/video"
+          "value": "kie-happywan/video-fee"
         }
       ],
-      "logic": "OR"
+      "logic": "AND"
     },
     {
       "mode": "set",
@@ -331,22 +290,10 @@
         {
           "path": "original_model",
           "mode": "full",
-          "value": "kie-happywan/video"
+          "value": "kie-happywan/video-fee"
         }
       ],
-      "logic": "OR"
-    },
-    {
-      "mode": "delete",
-      "path": "images",
-      "conditions": [
-        {
-          "path": "original_model",
-          "mode": "full",
-          "value": "kie-happywan/video"
-        }
-      ],
-      "logic": "OR"
+      "logic": "AND"
     },
     {
       "mode": "delete",
@@ -355,10 +302,10 @@
         {
           "path": "original_model",
           "mode": "full",
-          "value": "kie-happywan/video"
+          "value": "kie-happywan/video-fee"
         }
       ],
-      "logic": "OR"
+      "logic": "AND"
     },
     {
       "mode": "delete",
@@ -367,10 +314,10 @@
         {
           "path": "original_model",
           "mode": "full",
-          "value": "kie-happywan/video"
+          "value": "kie-happywan/video-fee"
         }
       ],
-      "logic": "OR"
+      "logic": "AND"
     },
     {
       "mode": "delete",
@@ -379,10 +326,10 @@
         {
           "path": "original_model",
           "mode": "full",
-          "value": "kie-happywan/video"
+          "value": "kie-happywan/video-fee"
         }
       ],
-      "logic": "OR"
+      "logic": "AND"
     },
     {
       "mode": "delete",
@@ -391,10 +338,10 @@
         {
           "path": "original_model",
           "mode": "full",
-          "value": "kie-happywan/video"
+          "value": "kie-happywan/video-fee"
         }
       ],
-      "logic": "OR"
+      "logic": "AND"
     },
     {
       "mode": "delete",
@@ -403,10 +350,10 @@
         {
           "path": "original_model",
           "mode": "full",
-          "value": "kie-happywan/video"
+          "value": "kie-happywan/video-fee"
         }
       ],
-      "logic": "OR"
+      "logic": "AND"
     }
   ]
 }

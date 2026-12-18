@@ -26,6 +26,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 )
 
 type TaskSubmitResult struct {
@@ -478,12 +479,56 @@ func prepareLegacySoraTaskRequest(c *gin.Context, info *relaycommon.RelayInfo, p
 	return nil
 }
 
+// Explicit video inputs are positional. Never accept a second source of images,
+// duration or output count through vendor-specific fields on this contract.
+func validateOrderedVideoInput(body []byte) error {
+	var fields map[string]any
+	if err := common.Unmarshal(body, &fields); err != nil {
+		return err
+	}
+	for name := range fields {
+		switch name {
+		case "model", "prompt", "images", "video_input_mode", "seconds", "resolution", "aspect_ratio", "fps", "n", "response_format":
+		default:
+			return errors.New("unexpected field in ordered video input")
+		}
+	}
+	images, ok := fields["images"].([]any)
+	if !ok || len(images) == 0 {
+		return errors.New("video_input_mode requires a non-empty images array")
+	}
+	for _, image := range images {
+		if value, ok := image.(string); !ok || strings.TrimSpace(value) == "" {
+			return errors.New("images must contain non-empty strings")
+		}
+	}
+	switch fields["video_input_mode"] {
+	case "first":
+		if len(images) != 1 {
+			return errors.New("first requires one image")
+		}
+	case "first_last":
+		if len(images) != 2 {
+			return errors.New("first_last requires two images")
+		}
+	case "images", "references":
+	default:
+		return errors.New("invalid video_input_mode")
+	}
+	if count, ok := fields["n"]; ok && count != float64(1) {
+		return errors.New("ordered video input requires one output")
+	}
+	return nil
+}
+
 func applyTaskParamOverrideBeforeBuild(c *gin.Context, info *relaycommon.RelayInfo, adaptor channel.TaskAdaptor) *dto.TaskError {
 	preBuildAdaptor, ok := adaptor.(channel.TaskPreBuildParamOverrideAdaptor)
-	if !ok || !preBuildAdaptor.ApplyParamOverrideBeforeBuildRequest() {
+	preBuild := ok && preBuildAdaptor.ApplyParamOverrideBeforeBuildRequest()
+	if info == nil || info.ChannelMeta == nil {
 		return nil
 	}
-	if info == nil || info.ChannelMeta == nil || len(info.ChannelMeta.ParamOverride) == 0 {
+	video := info.ChannelType == constant.ChannelTypeKieVideo || info.ChannelType == constant.ChannelTypeSora
+	if !video && (!preBuild || len(info.ChannelMeta.ParamOverride) == 0) {
 		return nil
 	}
 
@@ -500,19 +545,27 @@ func applyTaskParamOverrideBeforeBuild(c *gin.Context, info *relaycommon.RelayIn
 		return nil
 	}
 
+	ordered := video && gjson.GetBytes(bodyBytes, "video_input_mode").Exists()
+	if ordered {
+		if err := validateOrderedVideoInput(bodyBytes); err != nil {
+			return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+		}
+	}
+	if !preBuild || len(info.ChannelMeta.ParamOverride) == 0 {
+		return nil
+	}
 	jsonData, err := relaycommon.ApplyParamOverrideWithRelayInfo(bodyBytes, info)
 	if err != nil {
 		return service.TaskErrorWrapper(err, "param_override_failed", http.StatusBadRequest)
 	}
-	if info.RequestBodyOverride != nil {
+	if info.RequestBodyOverride != nil || ordered || (video && gjson.GetBytes(jsonData, "video_input_mode").Exists()) {
 		if _, exists := c.Get(taskOriginalRequestBodyKey); !exists {
 			c.Set(taskOriginalRequestBodyKey, taskOriginalRequestBody{
 				data:        bytes.Clone(bodyBytes),
 				contentType: c.GetHeader("Content-Type"),
 			})
 		}
-		// Format operations must not run again even when JSON bytes are unchanged.
-		// Adaptors without a format override retain their existing post-build rules.
+		// Never re-apply format or positional mappings to the translated payload.
 		c.Set(taskParamOverridePreAppliedKey, true)
 	}
 	if bytes.Equal(jsonData, bodyBytes) {
@@ -529,8 +582,8 @@ func applyTaskParamOverrideBeforeBuild(c *gin.Context, info *relaycommon.RelayIn
 	return nil
 }
 
-// After a configured format override, retries start from the client JSON and
-// Content-Type so the override cannot leak fields or a multipart boundary.
+// After a format or positional override, retries start from the client JSON
+// and Content-Type so the override cannot leak fields or a multipart boundary.
 func restoreTaskRequestBody(c *gin.Context) error {
 	raw, exists := c.Get(taskOriginalRequestBodyKey)
 	if !exists {

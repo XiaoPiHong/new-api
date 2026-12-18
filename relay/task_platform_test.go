@@ -360,9 +360,31 @@ func TestConfiguredVideoChannelOverridesAtMockUpstream(t *testing.T) {
 			if happyWan {
 				imageCounts = []int{1, 2, 9, 50, 51}
 			}
-			for _, imageCount := range imageCounts {
+			type videoCase struct {
+				count         int
+				mode          string
+				sameEndpoints bool
+			}
+			cases := make([]videoCase, 0, len(imageCounts))
+			for _, n := range imageCounts {
+				cases = append(cases, videoCase{count: n})
+			}
+			ordered := strings.Contains(fixture.ParamOverride, "video_input_mode")
+			grok := strings.HasPrefix(upstreamModel, "grok-imagine-video")
+			if ordered {
+				cases = append(cases, videoCase{1, "images", false}, videoCase{2, "images", true})
+				if !grok {
+					cases = append(cases,
+						videoCase{1, "first", false}, videoCase{2, "first_last", false},
+						videoCase{2, "first_last", true}, videoCase{9, "references", true},
+						videoCase{9, "images", false}, videoCase{9, "", false},
+					)
+				}
+			}
+			for _, sample := range cases {
+				imageCount := sample.count
 				tested++
-				t.Run(strconv.Itoa(fixture.ID)+"/"+originalModel+"/"+strconv.Itoa(imageCount), func(t *testing.T) {
+				t.Run(strconv.Itoa(fixture.ID)+"/"+originalModel+"/"+sample.mode+"-"+strconv.Itoa(imageCount), func(t *testing.T) {
 					var submitted map[string]any
 					var requestPath, contentType string
 					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -387,6 +409,9 @@ func TestConfiguredVideoChannelOverridesAtMockUpstream(t *testing.T) {
 					images := make([]string, imageCount)
 					for i := range images {
 						images[i] = "https://mock-media.invalid/" + strconv.Itoa(i) + ".png"
+					}
+					if sample.sameEndpoints {
+						images[imageCount-1] = images[0]
 					}
 					input := map[string]any{"model": originalModel, "prompt": "fixture prompt", "seconds": "5", "duration": 5, "size": "16:9", "aspect_ratio": "16:9", "images": images}
 					requestPathIn := "/v1/videos"
@@ -417,6 +442,14 @@ func TestConfiguredVideoChannelOverridesAtMockUpstream(t *testing.T) {
 					}
 					if fixture.Type == constant.ChannelTypeSora && strings.Contains(upstreamModel, "v2v") {
 						input["video"] = "https://mock-media.invalid/source.mp4"
+					}
+					if sample.mode != "" {
+						requestPathIn = "/v1/video/generations"
+						input = map[string]any{
+							"model": originalModel, "prompt": "fixture prompt", "video_input_mode": sample.mode,
+							"seconds": "3", "fps": 8, "resolution": "720p", "aspect_ratio": "16:9",
+							"n": 1, "response_format": "url", "images": images,
+						}
 					}
 					raw, err := common.Marshal(input)
 					require.NoError(t, err)
@@ -472,6 +505,48 @@ func TestConfiguredVideoChannelOverridesAtMockUpstream(t *testing.T) {
 					if fixture.Type != constant.ChannelTypeRunningHub {
 						assert.Equal(t, upstreamModel, submitted["model"])
 					}
+					if ordered {
+						fields := submitted
+						first, last, list := "first_frame", "last_frame", "reference_images"
+						assert.NotContains(t, submitted, "video_input_mode")
+						if fixture.Type == constant.ChannelTypeKieVideo {
+							fields = submitted["input"].(map[string]any)
+							first, last, list = "first_frame_url", "last_frame_url", "reference_image_urls"
+							if grok {
+								list = "image_urls"
+								assert.Equal(t, float64(5), fields["duration"])
+							} else {
+								assert.NotContains(t, fields, "image_urls")
+							}
+						} else {
+							assert.Equal(t, float64(4), fields["seconds"])
+							wantRatio := "16:9"
+							if strings.HasPrefix(sample.mode, "first") {
+								wantRatio = "Auto"
+							}
+							assert.Equal(t, wantRatio, fields["aspect_ratio"])
+						}
+						assert.NotContains(t, fields, "images")
+						assert.NotContains(t, fields, "video_input_mode")
+						if sample.mode == "first" || sample.mode == "first_last" {
+							assert.NotContains(t, fields, list)
+							assert.Equal(t, images[0], fields[first])
+							if sample.mode == "first_last" {
+								assert.Equal(t, images[1], fields[last])
+							} else {
+								assert.NotContains(t, fields, last)
+							}
+						} else {
+							assert.NotContains(t, fields, first)
+							assert.NotContains(t, fields, last)
+							refs, ok := fields[list].([]any)
+							require.True(t, ok)
+							require.Len(t, refs, len(images))
+							for i, reference := range images {
+								assert.Equal(t, reference, refs[i])
+							}
+						}
+					}
 					switch fixture.Type {
 					case constant.ChannelTypeRunningHub:
 						assert.Equal(t, strings.TrimPrefix(upstreamModel, "path:"), requestPath)
@@ -499,6 +574,9 @@ func TestConfiguredVideoChannelOverridesAtMockUpstream(t *testing.T) {
 							assert.Equal(t, true, fields["nsfw_checker"])
 							assert.NotContains(t, fields, "image_urls")
 							assert.NotContains(t, fields, "reference_video_urls")
+							if ordered {
+								return
+							}
 							if imageCount == 1 {
 								assert.Equal(t, images[0], fields["first_frame_url"])
 								assert.Equal(t, images[0], fields["last_frame_url"])
@@ -519,6 +597,9 @@ func TestConfiguredVideoChannelOverridesAtMockUpstream(t *testing.T) {
 							assert.Equal(t, false, fields["web_search"])
 							assert.Equal(t, true, fields["generate_audio"])
 							assert.Equal(t, true, fields["nsfw_checker"])
+							if ordered {
+								return
+							}
 							if imageCount == 1 {
 								assert.Equal(t, images[0], fields["first_frame_url"])
 								assert.Equal(t, images[0], fields["last_frame_url"])
@@ -582,6 +663,20 @@ func TestConfiguredVideoChannelOverridesAtMockUpstream(t *testing.T) {
 		}
 	}
 	require.Positive(t, tested, "fixture must contain at least one configured video override")
+}
+
+func TestOrderedVideoValidation(t *testing.T) {
+	for _, invalid := range []string{
+		`{"video_input_mode":"unknown","images":["a"]}`,
+		`{"video_input_mode":"first","images":["a","b"]}`,
+		`{"video_input_mode":"first_last","images":["a"]}`,
+		`{"video_input_mode":"references","images":["a"," "]}`,
+		`{"video_input_mode":"images","images":["a"],"n":2}`,
+		`{"video_input_mode":"images","images":["a"],"input":{"duration":999}}`,
+	} {
+		require.Error(t, validateOrderedVideoInput([]byte(invalid)))
+	}
+	require.NoError(t, validateOrderedVideoInput([]byte(`{"video_input_mode":"first_last","images":["a","a"]}`)))
 }
 
 func TestLconConfiguredBodyFormatPreservesOverridesAtMockUpstream(t *testing.T) {

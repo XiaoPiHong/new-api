@@ -100,7 +100,24 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 
 	inputPayload := copyStringAnyMap(inputMap)
 	inputPayload["prompt"] = prompt
-	if images := imageURLsFromRequest(taskReq, bodyMap, inputMap); len(images) > 0 {
+	// Ordered input has one source. Keep duplicate slots, including identical
+	// start and end images. Legacy aliases still use the deduplicating collector.
+	if mode, explicit := bodyMap["video_input_mode"]; explicit {
+		images, _ := bodyMap["images"].([]any)
+		switch {
+		case mode == "images" && len(images) > 0:
+			inputPayload["image_urls"] = images
+		case mode == "references" && len(images) > 0:
+			inputPayload["reference_image_urls"] = images
+		case mode == "first" && len(images) == 1:
+			inputPayload["first_frame_url"] = images[0]
+		case mode == "first_last" && len(images) == 2:
+			inputPayload["first_frame_url"] = images[0]
+			inputPayload["last_frame_url"] = images[1]
+		default:
+			return nil, fmt.Errorf("invalid ordered video input")
+		}
+	} else if images := imageURLsFromRequest(taskReq, bodyMap, inputMap); len(images) > 0 {
 		inputPayload["image_urls"] = images
 	}
 	inputPayload["aspect_ratio"] = resolveAspectRatio(taskReq, bodyMap, inputMap)

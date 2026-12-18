@@ -7,7 +7,7 @@ export const meta = {
     en: "OpenAI Sora video generation (text-to-video, image-to-video, and remix)",
     zh: "OpenAI Sora 视频生成（文生视频、图生视频、remix）",
   },
-  version: "1.1.0",
+  version: "1.1.1",
   channelTypes: [55, 1], // OpenAI-type channels natively serve sora with the same wire format
   author: { name: "QuantumNous" },
   models: ["sora-2", "sora-2-pro"],
@@ -172,9 +172,11 @@ export function listArtifacts(task) {
   return task.status === "SUCCESS" ? [{ key: "video", type: "video" }] : [];
 }
 
-function firstSoraDownloadURL(value) {
+function firstSoraDownloadURL(value, contentURL) {
   if (typeof value === "string") {
     const url = trimmed(value);
+    // Some gateways echo their protected task endpoint alongside a public media URL.
+    if (url === contentURL) return "";
     return /^https?:\/\//i.test(url) ? url : "";
   }
   let entries = [];
@@ -185,7 +187,7 @@ function firstSoraDownloadURL(value) {
     });
   }
   for (const entry of entries) {
-    const url = firstSoraDownloadURL(entry);
+    const url = firstSoraDownloadURL(entry, contentURL);
     if (url) return url;
   }
   return "";
@@ -193,12 +195,14 @@ function firstSoraDownloadURL(value) {
 
 export function buildContentRequest(ctx) {
   if (ctx.artifactKey !== "video") throw new Error("artifact_not_found");
-  const mediaURL = firstSoraDownloadURL(ctx.data);
+  // Attach channel credentials only to the URL built from trusted task context.
+  const contentURL = ctx.baseUrl.replace(/\/+$/, "") + "/v1/videos/" + encodeURIComponent(ctx.upstreamTaskId) + "/content";
+  const mediaURL = firstSoraDownloadURL(ctx.data, contentURL);
   if (mediaURL) {
     return { url: mediaURL, method: ctx.clientRequest.method, credentialless: true };
   }
   return {
-    url: ctx.baseUrl + "/v1/videos/" + encodeURIComponent(ctx.upstreamTaskId) + "/content",
+    url: contentURL,
     method: ctx.clientRequest.method,
     headers: { Authorization: "Bearer " + ctx.apiKey },
   };
